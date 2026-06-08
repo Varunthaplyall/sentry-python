@@ -31,6 +31,37 @@ except ImportError:
     raise DidNotEnable("LiteLLM not installed")
 
 
+# Mapping from LiteLLM call_type to gen_ai operation name
+_CALL_TYPE_TO_OPERATION: "Dict[str, str]" = {
+    "completion": "chat",
+    "acompletion": "chat",
+    "embedding": "embeddings",
+    "aembedding": "embeddings",
+    "image_generation": "image_generation",
+    "aimage_generation": "image_generation",
+    "moderation": "moderation",
+    "amoderation": "moderation",
+    "audio_transcription": "audio_transcription",
+    "aaudio_transcription": "audio_transcription",
+    "audio_speech": "audio_speech",
+    "aaudio_speech": "audio_speech",
+    "text_completion": "text_completion",
+    "atext_completion": "text_completion",
+    "responses": "chat",
+    "aresponses": "chat",
+}
+# Mapping from operation name to sentry OP constant
+_OPERATION_TO_SENTRY_OP: "Dict[str, str]" = {
+    "chat": consts.OP.GEN_AI_CHAT,
+    "embeddings": consts.OP.GEN_AI_EMBEDDINGS,
+    "text_completion": consts.OP.GEN_AI_TEXT_COMPLETION,
+    "image_generation": "gen_ai.image_generation",
+    "moderation": "gen_ai.moderation",
+    "audio_transcription": "gen_ai.audio_transcription",
+    "audio_speech": "gen_ai.audio_speech",
+}
+
+
 def _get_metadata_dict(kwargs: "Dict[str, Any]") -> "Dict[str, Any]":
     """Get the metadata dictionary from the kwargs."""
     litellm_params = kwargs.setdefault("litellm_params", {})
@@ -87,30 +118,23 @@ def _input_callback(kwargs: "Dict[str, Any]") -> None:
         provider = "unknown"
 
     call_type = kwargs.get("call_type", None)
-    if call_type == "embedding" or call_type == "aembedding":
-        operation = "embeddings"
-    else:
-        operation = "chat"
+    operation = _CALL_TYPE_TO_OPERATION.get(call_type, "chat")
 
     # Start a new span/transaction
     if has_span_streaming_enabled(client.options):
         span = sentry_sdk.traces.start_span(
             name=f"{operation} {model}",
             attributes={
-                "sentry.op": (
-                    consts.OP.GEN_AI_CHAT
-                    if operation == "chat"
-                    else consts.OP.GEN_AI_EMBEDDINGS
+                "sentry.op": _OPERATION_TO_SENTRY_OP.get(
+                    operation, consts.OP.GEN_AI_CHAT
                 ),
                 "sentry.origin": LiteLLMIntegration.origin,
             },
         )
     else:
         span = get_start_span_function()(
-            op=(
-                consts.OP.GEN_AI_CHAT
-                if operation == "chat"
-                else consts.OP.GEN_AI_EMBEDDINGS
+            op=_OPERATION_TO_SENTRY_OP.get(
+                operation, consts.OP.GEN_AI_CHAT
             ),
             name=f"{operation} {model}",
             origin=LiteLLMIntegration.origin,
